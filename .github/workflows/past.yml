@@ -1,38 +1,18 @@
-name: The last thirty days
-# Once a day, half an hour after the films of the forecast. The drawing is done by flow/flow.py of asif-gifs.
+name: Empty page
+# The films of the last thirty days are gone since 25 December 2026: the weather map of ASIF Charts looks back itself. This puts one line in their place.
 on:
-  schedule: [{ cron: "25 6 * * *" }]
   workflow_dispatch:
-  push: { branches: [main], paths: [publish.py, .github/workflows/past.yml] }
+  push: { branches: [main] }
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: past, cancel-in-progress: false }
 jobs:
-  make:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy: { fail-fast: false, matrix: { view: [arctic, north, ice, south, southsky, southice] } }
-    steps:
-      - uses: actions/checkout@v4
-        with: { repository: FreeGrasss/asif-gifs }
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install -q numpy matplotlib pillow eccodes cairocffi contourpy imageio-ffmpeg && (which ffmpeg || sudo ln -s "$(python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg)
-      - run: python flow/flow.py ${{ matrix.view }} past
-      - uses: actions/upload-artifact@v4
-        with: { name: "part-${{ matrix.view }}", path: site, retention-days: 1 }
   publish:
-    needs: make
-    if: always()
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { path: site, merge-multiple: true, pattern: "part-*" }
-      - run: python publish.py
+      - run: mkdir site && echo "<!DOCTYPE html><meta charset='utf-8'><title>Moved</title><p>The films of the last thirty days are gone. The <a href='https://freegrasss.github.io/asif-charts-demo/weather.html'>weather map of ASIF Charts</a> looks back itself, up to three months.</p>" > site/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
-        with: { path: site, name: "github-pages-${{ github.run_attempt }}" }
+        with: { path: site }
       - id: deploy
         uses: actions/deploy-pages@v4
-        with: { artifact_name: "github-pages-${{ github.run_attempt }}" }
