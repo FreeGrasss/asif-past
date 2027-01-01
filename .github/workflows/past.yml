@@ -1,18 +1,56 @@
-name: Empty page
-# The films of the last thirty days are gone since 25 December 2026: the weather map of ASIF Charts looks back itself. This puts one line in their place.
+name: The weather behind us
+# The maps of the past three months for the globe of ASIF Charts ("Our tiny blue dot"): NOAA GFS, one degree, every three hours. They stood in asif-globe until
+# 1 January 2027, where the room ran out. The code is globe.py of asif-globe; a map is made once and kept in the cache of this workflow. The site is replaced every time.
+# Many lines, because GitHub starts every line of a plan only three to five times a day. When nothing is new, nothing is published.
 on:
+  schedule:
+    - cron: "17 2,5,8,11,14,17,20,23 * * *"
+    - cron: "47 0,6,12,18 * * *"
   workflow_dispatch:
-  push: { branches: [main] }
+  push: { branches: [main], paths: ["seed.py", ".github/workflows/past.yml"] }
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: past, cancel-in-progress: false }
 jobs:
-  publish:
+  make:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
     steps:
-      - run: mkdir site && echo "<!DOCTYPE html><meta charset='utf-8'><title>Moved</title><p>The films of the last thirty days are gone. The <a href='https://freegrasss.github.io/asif-charts-demo/weather.html'>weather map of ASIF Charts</a> looks back itself, up to three months.</p>" > site/index.html
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
-      - id: deploy
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: FreeGrasss/asif-globe, path: globe, sparse-checkout: "globe.py", sparse-checkout-cone-mode: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy pillow eccodes netCDF4 h5py scipy
+      - uses: actions/cache/restore@v4
+        with: { path: site/past, key: "past-${{ github.run_id }}", restore-keys: "past-" }
+      - run: python seed.py
+      - id: make
+        run: |
+          before=$(python -c "import json;print(json.load(open('site/past/weather.json'))['frames'][-1][1])" 2>/dev/null || echo none)
+          python globe/globe.py past
+          after=$(python -c "import json;print(json.load(open('site/past/weather.json'))['frames'][-1][1])")
+          echo "newest map before: $before, now: $after"; du -sm site/past
+          [ "$before" = "$after" ] && [ "${{ github.event_name }}" = schedule ] || echo "go=1" >> "$GITHUB_OUTPUT"
+      - if: steps.make.outputs.go == '1'
+        uses: actions/cache/save@v4
+        with: { path: site/past, key: "past-${{ github.run_id }}-${{ github.run_attempt }}" }
+      - if: steps.make.outputs.go == '1'
+        run: |
+          test -s site/past/weather.json
+          echo "<!DOCTYPE html><meta charset='utf-8'><title>The weather behind us</title><p>The maps of the past three months for <a href='https://asif-charts.github.io/earth.html'>Our tiny blue dot</a>, the globe of ASIF Charts.</p>" > site/index.html
+      - if: steps.make.outputs.go == '1'
+        uses: actions/configure-pages@v5
+      - if: steps.make.outputs.go == '1'
+        uses: actions/upload-pages-artifact@v3
+        with: { path: site, name: "github-pages-${{ github.run_attempt }}" }
+      - if: steps.make.outputs.go == '1'
+        id: deploy
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+        with: { artifact_name: "github-pages-${{ github.run_attempt }}" }
+      - if: steps.make.outputs.go == '1' && steps.deploy.outcome == 'failure'
+        run: sleep 60
+      - if: steps.make.outputs.go == '1' && steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with: { artifact_name: "github-pages-${{ github.run_attempt }}" }
